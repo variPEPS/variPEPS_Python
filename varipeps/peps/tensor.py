@@ -1906,6 +1906,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
         if new_chi < self.chi and reinitialize_env_as_identities:
             return type(self)(
                 tensor=self.tensor,
+                tensor_conj=self.tensor_conj,
                 C1=jnp.ones((1, 1), dtype=self.C1.dtype),
                 C2=jnp.ones((1, 1), dtype=self.C2.dtype),
                 C3=jnp.ones((1, 1), dtype=self.C3.dtype),
@@ -1946,6 +1947,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
         else:
             return type(self)(
                 tensor=self.tensor,
+                tensor_conj=self.tensor_conj,
                 C1=self.C1,
                 C2=self.C2,
                 C3=self.C3,
@@ -1989,6 +1991,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
 
         return type(self)(
             tensor=self.tensor,
+            tensor_conj=self.tensor_conj,
             C1=self.C1,
             C2=self.C2,
             C3=self.C3,
@@ -2042,6 +2045,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
         """
         return type(self)(
             tensor=self.tensor,
+            tensor_conj=self.tensor_conj,
             C1=new_C1,
             C2=self.C2,
             C3=self.C3,
@@ -2095,6 +2099,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
         """
         return type(self)(
             tensor=self.tensor,
+            tensor_conj=self.tensor_conj,
             C1=self.C1,
             C2=new_C2,
             C3=new_C3,
@@ -2148,6 +2153,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
         """
         return type(self)(
             tensor=self.tensor,
+            tensor_conj=self.tensor_conj,
             C1=new_C1,
             C2=new_C2,
             C3=self.C3,
@@ -2201,6 +2207,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
         """
         return type(self)(
             tensor=self.tensor,
+            tensor_conj=self.tensor_conj,
             C1=self.C1,
             C2=self.C2,
             C3=new_C3,
@@ -2349,6 +2356,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
             self.T2_phase,
             self.T3_phase,
             self.T4_phase,
+            self.tensor_conj,
         )
         aux_data = (self.d, self.D, self.chi, self.max_chi)
 
@@ -2376,6 +2384,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
             T2_phase,
             T3_phase,
             T4_phase,
+            tensor_conj,
         ) = children
         d, D, chi, max_chi = aux_data
 
@@ -2402,6 +2411,7 @@ class PEPS_Tensor_Structure_Factor(PEPS_Tensor):
             chi=chi,
             max_chi=max_chi,
             sanity_checks=False,
+            tensor_conj=tensor_conj,
         )
 
 
