@@ -118,24 +118,16 @@ class Definitions:
 
     @classmethod
     def _convert_to_einsum(cls, network):
-        max_contracted = 0
-        min_open = 0
-        neg_shift = 1000
+        labels = {0}
+        labels.update(i for tensor in network for i in tensor)
+        min_open = min(labels)
+        neg_shift = max(1000, max(labels) - min_open + 1)
 
         result = tuple([] for _ in range(len(network)))
 
         for ti, t in enumerate(network):
             for i in t:
-                if i < 0 and i < min_open:
-                    min_open = i
-                elif i > 0 and i > max_contracted:
-                    max_contracted = i
-
                 eff_i = neg_shift + i if i < 0 else i
-
-                if max_contracted >= (min_open + neg_shift):
-                    raise ValueError("Letters in conversion are overlapping.")
-
                 result[ti].append(opt_einsum.get_symbol(eff_i))
 
         result = ["".join(e) for e in result]
