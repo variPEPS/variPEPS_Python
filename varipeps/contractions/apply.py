@@ -6,8 +6,10 @@ import contextlib
 from functools import lru_cache, partial
 import hashlib
 import math
+import os
 from pathlib import Path
 import random
+import sys
 import time
 import uuid
 
@@ -63,6 +65,9 @@ def _steps(inputs, output, path, sliced=frozenset()):
 
 # Cost of reading or writing an entry, in multiply-adds
 _MOVE = 32
+
+# Searches shorter than this (in seconds) are not saved to the plan file.
+_PLAN_SAVE_SECONDS = 1.0
 
 
 def _cost(idx, dep, steps, dims, chunks, resident=None):
@@ -306,6 +311,8 @@ def _slicing_plan(network, shapes, itemsize, max_bytes, live=False, plan_dir="")
     on reading, so a stale or foreign record is never used. A missing or
     unreadable record means the plan is searched.
 
+    Only plans whose search took at least ``_PLAN_SAVE_SECONDS`` are saved.
+
     Concurrent jobs may share the file. To save a plan, the new record and
     those of the file (copied as they are) are written to a temporary file in
     the same directory, which then replaces the plan file (an atomic rename).
@@ -366,7 +373,10 @@ def _slicing_plan(network, shapes, itemsize, max_bytes, live=False, plan_dir="")
     except (OSError, KeyError, ValueError):
         pass
 
+    start = time.perf_counter()
     plan = _search_slicing_plan(network, shapes, itemsize, max_bytes, live)
+    if time.perf_counter() - start < _PLAN_SAVE_SECONDS:
+        return plan  # cheap to search again: keep the file small
     record = dict(key)
     if plan is not None:
         pairs = all(len(step) == 2 for step in plan[1])
@@ -628,12 +638,33 @@ def apply_contraction(
 
     tensors += additional_tensors
 
+    # Directory of saved slicing plans ("" keeps them in memory only), see
+    # varipeps_config.contraction_slicing_plan_dir
+    plan_dir = varipeps_config.contraction_slicing_plan_dir or os.environ.get(
+        "VARIPEPS_SLICING_PLAN_DIR", ""
+    )
+    if not plan_dir:
+        try:
+            if sys.platform == "darwin":
+                cache = Path.home() / "Library" / "Caches"
+            elif os.name == "nt":
+                cache = Path(
+                    os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+                )
+            else:
+                cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+            plan_dir = str(cache / "varipeps")
+        except RuntimeError:  # no home directory
+            pass
+    if plan_dir == "none":
+        plan_dir = ""
+
     return _einsum(
         contraction["einsum_network"],
         tensors,
         varipeps_config.contraction_slicing_max_bytes,
         varipeps_config.contraction_slicing_checkpoint,
-        varipeps_config.contraction_slicing_plan_dir,
+        plan_dir,
     )
 
 

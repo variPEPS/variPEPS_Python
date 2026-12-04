@@ -275,10 +275,16 @@ class VariPEPS_Config:
         trace time (not the device of a computation placed explicitly). Read at
         trace time.
       contraction_slicing_plan_dir (:obj:`str`):
-        Directory of saved slicing plans. If set, a plan is looked up there
-        before it is searched, and a searched plan is saved there, all in one
-        HDF5 file ``slicing_plans.hdf5`` that concurrent jobs may share. ``""``
-        keeps plans in memory only. Read at trace time.
+        Directory of saved slicing plans: a plan is looked up there before it
+        is searched, and a searched plan is saved there, all in one HDF5 file
+        ``slicing_plans.hdf5`` that concurrent jobs may share. ``""``
+        (default) means the environment variable
+        ``VARIPEPS_SLICING_PLAN_DIR`` if set, else ``varipeps`` in the user's
+        cache directory (``$XDG_CACHE_HOME`` or ``~/.cache`` on Linux,
+        ``~/Library/Caches`` on macOS, ``%LOCALAPPDATA%`` on Windows).
+        ``"none"`` (also as the environment variable) keeps plans in memory
+        only. Plans found in less than a second are not saved. Read at trace
+        time.
       contraction_backend (:obj:`Contraction_Backend`):
         Library used for the contractions in
         :func:`~varipeps.contractions.apply_contraction`. Read at trace time.
