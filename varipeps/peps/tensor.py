@@ -339,6 +339,7 @@ class PEPS_Tensor:
         normalize: bool = True,
         seed: Optional[int] = None,
         backend: str = "jax",
+        semi_positive: bool = False,
     ) -> T_PEPS_Tensor:
         """
         Randomly initialize a PEPS tensor with CTM tensors.
@@ -365,6 +366,9 @@ class PEPS_Tensor:
           backend (:obj:`str`, optional):
             Backend for the generated tensors (may be ``jax`` or ``numpy``).
             Defaults to ``jax``.
+          semi_positive (:obj:`bool`, optional):
+            With the JAX backend, draw each PEPS tensor component uniformly
+            from [-0.3, 1) before normalization. Defaults to False.
         Returns:
           PEPS_Tensor:
             Instance of PEPS_Tensor with the randomly initialized tensors.
@@ -382,7 +386,12 @@ class PEPS_Tensor:
 
         rng = PEPS_Random_Number_Generator.get_generator(seed, backend=backend)
 
-        tensor = rng.block((D[0], D[1], d, D[2], D[3]), dtype, normalize=normalize)
+        if semi_positive:
+            tensor = rng.semi_positive_block(
+                (D[0], D[1], d, D[2], D[3]), dtype, normalize=normalize
+            )
+        else:
+            tensor = rng.block((D[0], D[1], d, D[2], D[3]), dtype, normalize=normalize)
 
         if ctm_tensors_are_identities:
             C1 = jnp.ones((1, 1), dtype=dtype)
