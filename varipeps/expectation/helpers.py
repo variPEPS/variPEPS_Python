@@ -1,22 +1,82 @@
+import dataclasses
+
 import jax.numpy as jnp
 
 from varipeps.peps import PEPS_Tensor
 from varipeps.contractions import apply_contraction, Definitions
 
 from .physical_indices import build_physical_contraction_indices
+from .two_sites import two_site_diagonal_def, two_site_values
 
-from typing import Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 
-def partially_traced_four_site_density_matrices(
+def _split_physical_legs(
     peps_tensors: Sequence[jnp.ndarray],
     peps_tensor_objs: Sequence[PEPS_Tensor],
     real_physical_dimension: int,
     num_coarse_grained_physical_indices: int,
-    open_physical_indices: Tuple[Tuple[int], Tuple[int], Tuple[int], Tuple[int]],
-    squeeze_closed_physical_legs: bool = True,
-) -> Tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+) -> Tuple[List[jnp.ndarray], List[PEPS_Tensor]]:
+    """
+    Split the coarse-grained physical leg of PEPS tensors into one leg per
+    physical site, also of a bra stored in the ``tensor_conj`` attribute.
 
+    Args:
+      peps_tensors (:term:`sequence` of :obj:`jax.numpy.ndarray`):
+        The PEPS tensor arrays.
+      peps_tensor_objs (:term:`sequence` of :obj:`~varipeps.peps.PEPS_Tensor`):
+        PEPS tensor objects.
+      real_physical_dimension (:obj:`int`):
+        Dimension of one of the coarse-grained physical sites.
+      num_coarse_grained_physical_indices (:obj:`int`):
+        Number of coarse-grained physical sites of a tensor.
+    Returns:
+      :obj:`tuple` of :obj:`list`:
+        Reshaped tensor arrays and the objects with a reshaped ``tensor_conj``.
+    """
+
+    def split(t):
+        return t.reshape(
+            t.shape[0],
+            t.shape[1],
+            *((real_physical_dimension,) * num_coarse_grained_physical_indices),
+            t.shape[3],
+            t.shape[4],
+        )
+
+    return [split(t) for t in peps_tensors], [
+        (
+            t
+            if getattr(t, "tensor_conj", None) is None
+            else dataclasses.replace(t, tensor_conj=split(t.tensor_conj))
+        )
+        for t in peps_tensor_objs
+    ]
+
+
+def partially_traced_four_site_defs(
+    real_physical_dimension: int,
+    num_coarse_grained_physical_indices: int,
+    open_physical_indices: Tuple[Tuple[int], Tuple[int], Tuple[int], Tuple[int]],
+) -> Tuple[str, str, str, str]:
+    """
+    Add the definitions of four corners of a 2x2 network whose PEPS tensors
+    have coarse-grained physical legs, with the physical sites not in
+    ``open_physical_indices`` traced.
+
+    Args:
+      real_physical_dimension (:obj:`int`):
+        Dimension of one of the coarse-grained physical sites.
+      num_coarse_grained_physical_indices (:obj:`int`):
+        Number of coarse-grained physical sites of a tensor.
+      open_physical_indices (:obj:`tuple` of :obj:`tuple` of :obj:`int`):
+        Open physical sites (1-based) of the top-left, top-right, bottom-left
+        and bottom-right tensor.
+    Returns:
+      :obj:`tuple` of :obj:`str`:
+        Names of the definitions of the top-left, top-right, bottom-left and
+        bottom-right corner.
+    """
     if not all(
         all(isinstance(open_idx, int) for open_idx in tup)
         for tup in open_physical_indices
@@ -31,20 +91,6 @@ def partially_traced_four_site_density_matrices(
             f"At least one tuple in `open_physical_indices` {open_physical_indices} has length greater"
             f"than the number of coarse-grained physical sites {num_coarse_grained_physical_indices}"
         )
-    peps_tensors = [
-        t.reshape(
-            t.shape[0],
-            t.shape[1],
-            *((real_physical_dimension,) * num_coarse_grained_physical_indices),
-            t.shape[3],
-            t.shape[4],
-        )
-        for t in peps_tensors
-    ]
-    t_top_left, t_top_right, t_bottom_left, t_bottom_right = peps_tensors
-    t_obj_top_left, t_obj_top_right, t_obj_bottom_left, t_obj_bottom_right = (
-        peps_tensor_objs
-    )
     top_left_i, top_right_i, bottom_left_i, bottom_right_i = open_physical_indices
 
     if any(
@@ -245,11 +291,72 @@ def partially_traced_four_site_density_matrices(
             contraction_bottom_right,
         )
 
+    return tuple(
+        f"partially_traced_four_site_density_matrices_{pos_name}_"
+        f"{real_physical_dimension}_{num_coarse_grained_physical_indices}_{pos_idx}"
+        for pos_idx, pos_name in zip(
+            open_physical_indices,
+            ["top_left", "top_right", "bottom_left", "bottom_right"],
+            strict=True,
+        )
+    )
+
+
+def partially_traced_four_site_density_matrices(
+    peps_tensors: Sequence[jnp.ndarray],
+    peps_tensor_objs: Sequence[PEPS_Tensor],
+    real_physical_dimension: int,
+    num_coarse_grained_physical_indices: int,
+    open_physical_indices: Tuple[Tuple[int], Tuple[int], Tuple[int], Tuple[int]],
+    squeeze_closed_physical_legs: bool = True,
+) -> Tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+    """
+    Calculate the four corners of a 2x2 network whose PEPS tensors have
+    coarse-grained physical legs, with the physical sites not in
+    ``open_physical_indices`` traced.
+
+    Args:
+      peps_tensors (:term:`sequence` of :obj:`jax.numpy.ndarray`):
+        The PEPS tensor arrays in the order [top-left, top-right, bottom-left,
+        bottom-right].
+      peps_tensor_objs (:term:`sequence` of :obj:`~varipeps.peps.PEPS_Tensor`):
+        PEPS tensor objects.
+      real_physical_dimension (:obj:`int`):
+        Dimension of one of the coarse-grained physical sites.
+      num_coarse_grained_physical_indices (:obj:`int`):
+        Number of coarse-grained physical sites of a tensor.
+      open_physical_indices (:obj:`tuple` of :obj:`tuple` of :obj:`int`):
+        Open physical sites (1-based) of the top-left, top-right, bottom-left
+        and bottom-right tensor.
+      squeeze_closed_physical_legs (:obj:`bool`):
+        If False, corners without open sites get a ket and a bra physical leg
+        of dimension one. The open physical legs of a corner are merged into
+        one ket and one bra leg.
+    Returns:
+      :obj:`tuple` of :obj:`jax.numpy.ndarray`:
+        Top-left, top-right, bottom-left and bottom-right corner.
+    """
+    name_top_left, name_top_right, name_bottom_left, name_bottom_right = (
+        partially_traced_four_site_defs(
+            real_physical_dimension,
+            num_coarse_grained_physical_indices,
+            open_physical_indices,
+        )
+    )
+    peps_tensors, peps_tensor_objs = _split_physical_legs(
+        peps_tensors,
+        peps_tensor_objs,
+        real_physical_dimension,
+        num_coarse_grained_physical_indices,
+    )
+    t_top_left, t_top_right, t_bottom_left, t_bottom_right = peps_tensors
+    t_obj_top_left, t_obj_top_right, t_obj_bottom_left, t_obj_bottom_right = (
+        peps_tensor_objs
+    )
+    top_left_i, top_right_i, bottom_left_i, bottom_right_i = open_physical_indices
+
     density_top_left = apply_contraction(
-        (
-            f"partially_traced_four_site_density_matrices_top_left_"
-            f"{real_physical_dimension}_{num_coarse_grained_physical_indices}_{top_left_i}"
-        ),
+        name_top_left,
         [t_top_left],
         [t_obj_top_left],
         [],
@@ -268,10 +375,7 @@ def partially_traced_four_site_density_matrices(
         )
 
     density_top_right = apply_contraction(
-        (
-            f"partially_traced_four_site_density_matrices_top_right_"
-            f"{real_physical_dimension}_{num_coarse_grained_physical_indices}_{top_right_i}"
-        ),
+        name_top_right,
         [t_top_right],
         [t_obj_top_right],
         [],
@@ -290,10 +394,7 @@ def partially_traced_four_site_density_matrices(
         )
 
     density_bottom_left = apply_contraction(
-        (
-            f"partially_traced_four_site_density_matrices_bottom_left_"
-            f"{real_physical_dimension}_{num_coarse_grained_physical_indices}_{bottom_left_i}"
-        ),
+        name_bottom_left,
         [t_bottom_left],
         [t_obj_bottom_left],
         [],
@@ -312,10 +413,7 @@ def partially_traced_four_site_density_matrices(
         )
 
     density_bottom_right = apply_contraction(
-        (
-            f"partially_traced_four_site_density_matrices_bottom_right_"
-            f"{real_physical_dimension}_{num_coarse_grained_physical_indices}_{bottom_right_i}"
-        ),
+        name_bottom_right,
         [t_bottom_right],
         [t_obj_bottom_right],
         [],
@@ -341,6 +439,66 @@ def partially_traced_four_site_density_matrices(
     )
 
 
+def partially_traced_diagonal_two_site_values(
+    peps_tensors: Sequence[jnp.ndarray],
+    peps_tensor_objs: Sequence[PEPS_Tensor],
+    real_physical_dimension: int,
+    num_coarse_grained_physical_indices: int,
+    open_physical_indices: Tuple[Tuple[int, ...], Tuple[int, ...]],
+    gates: Sequence[jnp.ndarray],
+    real_result: Optional[bool] = None,
+) -> List[jnp.ndarray]:
+    """
+    Expectation values of gates on the open physical indices of the top-left
+    and bottom-right sites of a 2x2 network, as one contraction per gate and
+    one for the norm (see :obj:`~varipeps.expectation.two_sites.two_site_values`).
+
+    Args:
+      peps_tensors (:term:`sequence` of :obj:`jax.numpy.ndarray`):
+        The PEPS tensor arrays in the order [top-left, top-right, bottom-left,
+        bottom-right].
+      peps_tensor_objs (:term:`sequence` of :obj:`~varipeps.peps.PEPS_Tensor`):
+        PEPS tensor objects.
+      real_physical_dimension (:obj:`int`):
+        Dimension of one of the coarse-grained physical sites.
+      num_coarse_grained_physical_indices (:obj:`int`):
+        Number of coarse-grained physical sites of a tensor.
+      open_physical_indices (:obj:`tuple`):
+        Open physical sites (1-based) of the top-left and the bottom-right
+        tensor; all others are traced.
+      gates (:term:`sequence` of :obj:`jax.numpy.ndarray` or :obj:`tuple`):
+        Gates as matrices on the open sites (top-left first) or as factors
+        ``(left, right)``.
+      real_result (:obj:`bool`, optional):
+        Whether to return real expectation values. If None, infer from gate
+        Hermiticity.
+    Returns:
+      :obj:`list` of :obj:`jax.numpy.ndarray`:
+        List with the calculated expectation values of each gate.
+    """
+    top_left, top_right, bottom_left, bottom_right = partially_traced_four_site_defs(
+        real_physical_dimension,
+        num_coarse_grained_physical_indices,
+        (open_physical_indices[0], (), (), open_physical_indices[1]),
+    )
+    name, legs = two_site_diagonal_def(top_left, top_right, bottom_left, bottom_right)
+    peps_tensors, peps_tensor_objs = _split_physical_legs(
+        peps_tensors,
+        peps_tensor_objs,
+        real_physical_dimension,
+        num_coarse_grained_physical_indices,
+    )
+    return two_site_values(
+        name,
+        legs,
+        peps_tensors,
+        peps_tensor_objs,
+        gates,
+        (real_physical_dimension, real_physical_dimension),
+        real_result,
+    )
+
+
 def partially_traced_horizontal_two_site_density_matrices(
     peps_tensors: Sequence[jnp.ndarray],
     peps_tensor_objs: Sequence[PEPS_Tensor],
@@ -363,16 +521,12 @@ def partially_traced_horizontal_two_site_density_matrices(
             f"At least one tuple in `open_physical_indices` {open_physical_indices} has length greater"
             f"than the number of coarse-grained physical sites {num_coarse_grained_physical_indices}"
         )
-    peps_tensors = [
-        t.reshape(
-            t.shape[0],
-            t.shape[1],
-            *((real_physical_dimension,) * num_coarse_grained_physical_indices),
-            t.shape[3],
-            t.shape[4],
-        )
-        for t in peps_tensors
-    ]
+    peps_tensors, peps_tensor_objs = _split_physical_legs(
+        peps_tensors,
+        peps_tensor_objs,
+        real_physical_dimension,
+        num_coarse_grained_physical_indices,
+    )
     t_left, t_right = peps_tensors
     t_obj_left, t_obj_right = peps_tensor_objs
     left_i, right_i = open_physical_indices
@@ -525,16 +679,12 @@ def partially_traced_vertical_two_site_density_matrices(
             f"At least one tuple in `open_physical_indices` {open_physical_indices} has length greater"
             f"than the number of coarse-grained physical sites {num_coarse_grained_physical_indices}"
         )
-    peps_tensors = [
-        t.reshape(
-            t.shape[0],
-            t.shape[1],
-            *((real_physical_dimension,) * num_coarse_grained_physical_indices),
-            t.shape[3],
-            t.shape[4],
-        )
-        for t in peps_tensors
-    ]
+    peps_tensors, peps_tensor_objs = _split_physical_legs(
+        peps_tensors,
+        peps_tensor_objs,
+        real_physical_dimension,
+        num_coarse_grained_physical_indices,
+    )
     t_top, t_bottom = peps_tensors
     t_obj_top, t_obj_bottom = peps_tensor_objs
     top_i, bottom_i = open_physical_indices

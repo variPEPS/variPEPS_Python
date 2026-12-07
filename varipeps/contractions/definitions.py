@@ -162,7 +162,7 @@ class Definitions:
                     f'Invalid definition found for "{name}": Element {ind:d} has counter {c:d}.'
                 )
         sorted_ncon_list = sorted(c for c in counter_ncon_list if c > 0)
-        if len(sorted_ncon_list) != sorted_ncon_list[-1]:
+        if sorted_ncon_list and len(sorted_ncon_list) != sorted_ncon_list[-1]:
             raise ValueError(
                 f'Non-monotonous indices in definition "{name}". Please check!'
             )
@@ -177,7 +177,11 @@ class Definitions:
     @classmethod
     def _prepare_defs(cls):
         for name in dir(cls):
-            if name == "add_def" or name == "join_defs" or name.startswith("_"):
+            if name.startswith("_") or name in (
+                "add_def",
+                "join_defs",
+                "substitute_defs",
+            ):
                 continue
 
             e = getattr(cls, name)
@@ -206,10 +210,10 @@ class Definitions:
         new_def["tensors"] = list(def1["tensors"]) + list(def2["tensors"])
 
         def1_flatten = [j for i in def1["ncon_network"] for j in i]
-        max1 = max(def1_flatten)
+        max1 = max(max(def1_flatten), 0)
         min1 = min(def1_flatten)
         def2_flatten = [j for i in def2["ncon_network"] for j in i]
-        max2 = max(def2_flatten)
+        max2 = max(max(def2_flatten), 0)
         min2 = min(def2_flatten)
 
         new_def["network"] = []
@@ -254,6 +258,74 @@ class Definitions:
             )
 
         cls.add_def(new_name, new_def)
+
+        return new_name
+
+    @classmethod
+    def substitute_defs(cls, name: str, substitutions: Dict[str, str]) -> str:
+        """
+        Replace additional tensors of a definition by the networks of other
+        definitions.
+
+        The open indices ``-1, -2, ...`` of a substituted definition are
+        identified with the indices of the replaced tensor in the same order.
+
+        Args:
+          name (:obj:`str`):
+            Name of the definition.
+          substitutions (:obj:`dict`):
+            Map from the name of an additional tensor of the definition to the
+            name of the definition replacing it.
+        Returns:
+          :obj:`str`:
+            Name of the new definition. Its PEPS tensors are those of ``name``
+            followed by those of the substituted definitions in the order of
+            the replaced tensors, then the remaining additional tensors.
+        """
+        new_name = f"substituted_{name}_{tuple(sorted(substitutions.items()))}"
+        if getattr(cls, new_name, None) is not None:
+            return new_name
+
+        def map_index(i, offset, slot):
+            return i + offset if i > 0 else slot[-i - 1]
+
+        base = getattr(cls, name)
+        offset = max(max(j for i in base["ncon_network"] for j in i), 0)
+
+        peps_tensors, peps_network = [], []
+        additional_tensors, additional_network = [], []
+        for t, n in zip(base["tensors"], base["network"], strict=True):
+            if not isinstance(t, str):
+                peps_tensors.append(t)
+                peps_network.append(n)
+                continue
+            if t not in substitutions:
+                additional_tensors.append(t)
+                additional_network.append(n)
+                continue
+
+            sub = getattr(cls, substitutions[t])
+            sub_offset = offset
+            offset += max(max(j for i in sub["ncon_network"] for j in i), 0)
+            for st, sn in zip(sub["tensors"], sub["network"], strict=True):
+                if isinstance(st, str):
+                    additional_tensors.append(st)
+                    additional_network.append(
+                        tuple(map_index(i, sub_offset, n) for i in sn)
+                    )
+                else:
+                    peps_tensors.append(st)
+                    peps_network.append(
+                        [tuple(map_index(i, sub_offset, n) for i in e) for e in sn]
+                    )
+
+        cls.add_def(
+            new_name,
+            {
+                "tensors": peps_tensors + additional_tensors,
+                "network": peps_network + additional_network,
+            },
+        )
 
         return new_name
 

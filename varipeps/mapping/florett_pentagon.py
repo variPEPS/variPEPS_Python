@@ -12,13 +12,10 @@ from varipeps.peps import PEPS_Tensor, PEPS_Unit_Cell
 from varipeps.contractions import apply_contraction, Definitions
 from varipeps.expectation.model import Expectation_Model
 from varipeps.expectation.one_site import calc_one_site_multi_gates
-from varipeps.expectation.two_sites import (
-    _two_site_workhorse,
-    _two_site_diagonal_workhorse,
-)
+from varipeps.expectation.two_sites import _two_site_workhorse
 from varipeps.expectation.spiral_helpers import apply_unitary
 from varipeps.expectation.helpers import (
-    partially_traced_four_site_density_matrices,
+    partially_traced_diagonal_two_site_values,
     partially_traced_horizontal_two_site_density_matrices,
     partially_traced_vertical_two_site_density_matrices,
 )
@@ -587,37 +584,19 @@ class Florett_Pentagon_Expectation_Value(Expectation_Model):
                         peps_tensors[i] for j in diagonal_tensors_i for i in j
                     ]
                     diagonal_tensor_objs = [t for tl in view[:2, :2] for t in tl]
-                    (
-                        density_matrix_top_left,
-                        traced_density_matrix_top_right,
-                        traced_density_matrix_bottom_left,
-                        density_matrix_bottom_right,
-                    ) = partially_traced_four_site_density_matrices(
+                    step_result_diagonal = partially_traced_diagonal_two_site_values(
                         diagonal_tensors,
                         diagonal_tensor_objs,
                         self.real_d,
                         9,
-                        ((6, 8), (), (), (1,)),
+                        ((6, 8), (1,)),
+                        (
+                            working_d_gates + working_d_single_gates
+                            if return_single_gate_results
+                            else working_d_gates
+                        ),
+                        self._result_type is jnp.float64,
                     )
-
-                    if return_single_gate_results:
-                        step_result_diagonal = _two_site_diagonal_workhorse(
-                            density_matrix_top_left,
-                            density_matrix_bottom_right,
-                            traced_density_matrix_top_right,
-                            traced_density_matrix_bottom_left,
-                            working_d_gates + working_d_single_gates,
-                            self._result_type is jnp.float64,
-                        )
-                    else:
-                        step_result_diagonal = _two_site_diagonal_workhorse(
-                            density_matrix_top_left,
-                            density_matrix_bottom_right,
-                            traced_density_matrix_top_right,
-                            traced_density_matrix_bottom_left,
-                            working_d_gates,
-                            self._result_type is jnp.float64,
-                        )
 
                     for sr_i, (sr_o, sr_h, sr_v, sr_d) in enumerate(
                         zip(
