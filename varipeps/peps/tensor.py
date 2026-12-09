@@ -1547,7 +1547,7 @@ class PEPS_Tensor:
             qr_bottom_traced_left = None
             qr_bottom_traced_right = None
 
-        return cls(
+        result = cls(
             tensor=tensor,
             C1=C1,
             C2=C2,
@@ -1570,6 +1570,14 @@ class PEPS_Tensor:
             qr_bottom_traced_left=qr_bottom_traced_left,
             qr_bottom_traced_right=qr_bottom_traced_right,
         )
+
+        if (
+            qr_left_traced_top is None
+            and varipeps_config.ctmrg_full_projector_method.uses_qr_isometries
+        ):
+            result._random_initialize_qr()
+
+        return result
 
     @property
     def is_split_transfer(self: T_PEPS_Tensor) -> bool:
